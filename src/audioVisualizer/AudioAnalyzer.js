@@ -29,7 +29,8 @@ class AudioAnalyzer {
     this.beatDetectionThreshold = options.beatDetectionThreshold || 1.15;
     this.beatDetectionHistory = [];
     this.beatDetectionHistorySize = options.beatDetectionHistorySize || 10;
-    this.lastBeatTime = 0;
+    this.lastBeatTime = -Infinity;
+    this.isBeat = false;
     this.beatCooldownMs = options.beatCooldownMs || 250; // Min time between beats (ms)
     
     // Energy bands
@@ -116,22 +117,20 @@ class AudioAnalyzer {
       this.isPlaying = !audioElement.paused;
       
       // Set up event listeners
-      audioElement.addEventListener('play', () => {
+      const play = () => {
         this.isPlaying = true;
-        // Resume audio context if it was suspended
-        if (this.audioContext.state === 'suspended') {
-          this.audioContext.resume();
-        }
-      });
-      
-      audioElement.addEventListener('pause', () => {
-        this.isPlaying = false;
-      });
-      
-      audioElement.addEventListener('ended', () => {
-        this.isPlaying = false;
-      });
-      
+        this.resume();
+      };
+      const stop = () => { this.isPlaying = false; };
+      audioElement.addEventListener('play', play);
+      audioElement.addEventListener('pause', stop);
+      audioElement.addEventListener('ended', stop);
+      this.detach = () => {
+        audioElement.removeEventListener('play', play);
+        audioElement.removeEventListener('pause', stop);
+        audioElement.removeEventListener('ended', stop);
+      };
+
       return true;
     } catch (error) {
       this.config.onError('Error connecting audio:', error);
@@ -203,7 +202,17 @@ class AudioAnalyzer {
   /**
    * Disconnect and clean up audio source
    */
+  dispose() {
+    this.disconnectAudio();
+    this.analyser?.disconnect();
+    if (this.audioContext && this.audioContext.state !== 'closed') this.audioContext.close();
+    this.isInitialized = false;
+  }
+
   disconnectAudio() {
+    this.detach?.();
+    this.detach = null;
+    this.audioElement = null;
     if (this.source) {
       this.source.disconnect();
       this.source = null;
@@ -231,7 +240,7 @@ class AudioAnalyzer {
     this.calculateEnergyBands();
     
     // Detect beats
-    this.analyzeBeat();
+    this.isBeat = this.analyzeBeat();
     
     return true;
   }
@@ -242,38 +251,21 @@ class AudioAnalyzer {
   calculateEnergyBands() {
     if (!this.frequencyData) return;
     
-    const binCount = this.analyser.frequencyBinCount;
-    
-    // Calculate band boundaries
-    const bassRange = [0, Math.floor(binCount * 0.1)]; // Lower 10%
-    const midRange = [bassRange[1], Math.floor(binCount * 0.5)]; // 10% - 50%
-    const trebleRange = [midRange[1], binCount - 1]; // 50% - 100%
-    
-    // Calculate energy for each band
-    let bassSum = 0;
-    let midSum = 0;
-    let trebleSum = 0;
-    
-    // Bass range
-    for (let i = bassRange[0]; i <= bassRange[1]; i++) {
-      bassSum += this.frequencyData[i];
-    }
-    
-    // Mid range
-    for (let i = midRange[0]; i <= midRange[1]; i++) {
-      midSum += this.frequencyData[i];
-    }
-    
-    // Treble range
-    for (let i = trebleRange[0]; i <= trebleRange[1]; i++) {
-      trebleSum += this.frequencyData[i];
-    }
-    
-    // Normalize values (0-1 range)
-    const bassAvg = bassSum / (bassRange[1] - bassRange[0] + 1) / 255;
-    const midAvg = midSum / (midRange[1] - midRange[0] + 1) / 255;
-    const trebleAvg = trebleSum / (trebleRange[1] - trebleRange[0] + 1) / 255;
-    
+    // FFT bins are linear in Hz, not in musical pitch. Keep vocals out
+    // of the kick detector even when the device changes sample rate.
+    const binHz = this.audioContext.sampleRate / this.analyser.fftSize;
+    const band = (low, high) => {
+      const first = Math.max(1, Math.ceil(low / binHz));
+      const end = Math.min(this.frequencyData.length, Math.ceil(high / binHz));
+      let sum = 0;
+      for (let i = first; i < end; i++) sum += this.frequencyData[i] ** 2;
+      return Math.sqrt(sum / Math.max(1, end - first)) / 255;
+    };
+    const bassAvg = band(20, 200);
+    const midAvg = band(200, 2500);
+    const trebleAvg = band(2500, 14000);
+    this.kickEnergy = bassAvg;
+
     // Apply scaling to make values more useful (centered around 1.0)
     const bassScaled = bassAvg * 3.0; 
     const midScaled = midAvg * 3.0;
@@ -298,16 +290,8 @@ class AudioAnalyzer {
   analyzeBeat() {
     if (!this.frequencyData) return false;
     
-    // Calculate instantaneous energy (focusing on bass frequencies)
-    const binCount = this.analyser.frequencyBinCount;
-    const bassRange = [0, Math.floor(binCount * 0.1)]; // Focus on bass for beat detection
-    
-    let bassEnergy = 0;
-    for (let i = bassRange[0]; i <= bassRange[1]; i++) {
-      bassEnergy += this.frequencyData[i];
-    }
-    bassEnergy /= (bassRange[1] - bassRange[0] + 1);
-    
+    const bassEnergy = this.kickEnergy;
+
     // Add energy to history
     this.beatDetectionHistory.push(bassEnergy);
     
@@ -327,7 +311,7 @@ class AudioAnalyzer {
     
     // Check if current energy is significantly higher than average (a beat)
     const now = Date.now();
-    const isBeat = bassEnergy > avgEnergy * this.beatDetectionThreshold &&
+    const isBeat = bassEnergy > 0.08 && bassEnergy > avgEnergy * this.beatDetectionThreshold &&
                    now - this.lastBeatTime > this.beatCooldownMs;
     
     if (isBeat) {
@@ -353,7 +337,7 @@ class AudioAnalyzer {
         midAtt: this.midAtt,
         trebleAtt: this.trebleAtt
       },
-      isBeat: this.analyzeBeat(),
+      isBeat: this.isBeat,
       isPlaying: this.isPlaying
     };
   }

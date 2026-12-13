@@ -1,63 +1,53 @@
 import React, { useState, useEffect, useRef } from 'react';
 import SacredGrid from './SacredGrid';
 import SacredGridAudio from './SacredGridAudio';
+import Icon from './components/Icon';
 import './App.css';
 
 function App() {
-  const [audioMode, setAudioMode] = useState(false);
+  const [editor, setEditor] = useState(false);
   const [fs, setFs] = useState(false);
-  const [guiVisible, setGuiVisible] = useState(false);
+  const [visible, setVisible] = useState(true);
   const gridRef = useRef(null);
 
   useEffect(() => {
-    const handler = () => setFs(!!document.fullscreenElement);
-    document.addEventListener('fullscreenchange', handler);
-    return () => document.removeEventListener('fullscreenchange', handler);
+    const fullscreen = () => setFs(!!document.fullscreenElement);
+    const keyboard = e => {
+      if (e.ctrlKey || e.altKey || e.metaKey || e.repeat || e.target.matches?.('input:not([type=range]), textarea, [contenteditable]')) return;
+      if (e.key.toLowerCase() === 'h') setVisible(v => !v);
+    };
+    document.addEventListener('fullscreenchange', fullscreen);
+    document.addEventListener('keydown', keyboard);
+    return () => {
+      document.removeEventListener('fullscreenchange', fullscreen);
+      document.removeEventListener('keydown', keyboard);
+    };
   }, []);
 
   const toggleFullscreen = () => {
-    if (!document.fullscreenElement) {
-      document.documentElement.requestFullscreen().catch(console.error);
-    } else {
-      document.exitFullscreen().catch(console.error);
-    }
-  };
-
-  const btn = {
-    display: 'block', width: '100%', marginBottom: '6px',
-    background: 'rgba(0,0,0,0.7)', color: '#00ffcc',
-    border: '1px solid rgba(0,200,200,0.4)',
-    borderRadius: '6px', cursor: 'pointer', fontSize: '13px',
-    padding: '8px 16px',
+    if (document.fullscreenElement) document.exitFullscreen().catch(console.error);
+    else document.documentElement.requestFullscreen().catch(console.error);
   };
 
   return (
     <div className="App">
-      <div style={{ position: 'fixed', bottom: '20px', right: '20px', zIndex: 1000 }}>
-        {guiVisible && (
-          <>
-            <button style={btn} onClick={toggleFullscreen}>
-              {fs ? '✕ Exit Fullscreen' : '⛶ Fullscreen'}
-            </button>
-            <button style={{ ...btn, marginBottom: 0 }} onClick={() => setAudioMode(!audioMode)}>
-              {audioMode ? '⬡ Grid Mode' : '◎ Audio Mode'}
-            </button>
-          </>
-        )}
-
-        <button
-          aria-label={guiVisible ? 'Hide GUI' : 'Show controls'}
-          style={{ ...btn, marginTop: guiVisible ? '8px' : 0, marginBottom: 0, fontWeight: 700 }}
-          onClick={() => setGuiVisible(!guiVisible)}
-        >
-          {guiVisible ? 'H' : 'Show Controls'}
-        </button>
-      </div>
-
-      {/* always mounted — settings survive mode switches */}
-      <SacredGrid ref={gridRef} controlsVisible={guiVisible && !audioMode} guiVisible={guiVisible} />
-
-      {audioMode && <SacredGridAudio gridRef={gridRef} guiVisible={guiVisible} />}
+      <SacredGrid ref={gridRef} controlsVisible={visible && editor} guiVisible={visible && editor} />
+      <SacredGridAudio gridRef={gridRef} guiVisible={visible && !editor} active={!editor} />
+      {visible && !editor && (
+        <div className="sg-brand"><Icon name="flower" size={38} />Sacred Grid</div>
+      )}
+      <nav className={`sg-actions${editor || !visible ? ' bottom' : ''}`} aria-label="View">
+        {visible && <>
+          <button className="sg-switch" onClick={() => setEditor(!editor)}>
+            <Icon name={editor ? 'audio' : 'grid'} />{editor ? 'Audio Mode' : 'Grid editor'}
+          </button>
+          {document.fullscreenEnabled && <button title={fs ? 'Exit fullscreen' : 'Fullscreen'} onClick={toggleFullscreen}>
+            <Icon name={fs ? 'shrink' : 'expand'} />
+          </button>}
+        </>}
+        <button className={visible ? '' : 'sg-reveal'} title={visible ? 'Hide controls (H)' : 'Show controls (H)'}
+          onClick={() => setVisible(!visible)}><Icon name={visible ? 'eye' : 'sliders'} /></button>
+      </nav>
     </div>
   );
 }

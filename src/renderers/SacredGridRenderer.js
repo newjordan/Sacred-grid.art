@@ -1,5 +1,6 @@
 // src/renderers/SacredGridRenderer.js
 // This is a refactored version of the renderer with the new naming structure
+import Resonance from './Resonance';
 import { ShapeType, AnimationMode } from '../constants/ShapeTypes';
 import {
     ShapeDrawers,
@@ -605,6 +606,15 @@ class SacredGridRenderer {
             
             // Begin frame
             this.renderer.beginFrame();
+
+            if (this.settings.resonance) {
+                if (!this.resonance) this.resonance = new Resonance();
+                this.resonance.draw(this.renderer, this.settings);
+                this.applyModernPostProcessing();
+                this.renderer.endFrame();
+                return;
+            }
+            this.resonance = null;
 
             // Clear background
             this.renderer.clear(this.settings.colors.background);

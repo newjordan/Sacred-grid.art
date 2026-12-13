@@ -761,7 +761,7 @@ const SacredGrid = forwardRef(({ controlsVisible = true, guiVisible = true }, re
     };
     const loadGreenFlower = () => {
         import('./green_flower_2.json')
-            .then(m => handleImportSettings(JSON.stringify(m.default)))
+            .then(m => handleImportSettings(JSON.stringify(m.default), false))
             .catch(console.error);
     };
     // Load Green Flower pattern on startup
@@ -769,7 +769,7 @@ const SacredGrid = forwardRef(({ controlsVisible = true, guiVisible = true }, re
      // Run once on mount
 
     // Handle importing settings from a JSON file
-    const handleImportSettings = (jsonContent) => {
+    const handleImportSettings = (jsonContent, notify = true) => {
         try {
             const importedSettings = JSON.parse(jsonContent);
 
@@ -964,7 +964,7 @@ const SacredGrid = forwardRef(({ controlsVisible = true, guiVisible = true }, re
                 }
             }
 
-            alert("Settings imported successfully!");
+            if (notify) alert("Settings imported successfully!");
 
         } catch (error) {
             console.error("Error importing settings:", error);

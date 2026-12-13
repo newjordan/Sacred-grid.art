@@ -62,6 +62,15 @@ npm start
 
 ## 🎮 Usage
 
+### Music visualizer
+
+Press **Play** for *Vesica*, the included 24-second loop, or **Open audio** for a local file. Audio stays in your browser. Press **H** to hide or restore the controls.
+
+- **Resonance** starts with Green Flower’s sixfold symmetry. Bass expands the petals, mids bend the weave, and treble lights the tips. The outer dial repeats a log-frequency spectrum; each of the 18 F181 orbits drives one filament per petal.
+- **Decagon** uses the same audio mapping with tenfold symmetry and a warmer palette.
+- **Live sky:** Both scenes draw the stars, auroras and lighting procedurally every frame. The stars follow golden-angle orbits and the ribbons bend with the same F181 energies as the flower. When paused, audio effects settle into ambient movement. Bloom and trails use the visualizer’s own frames, not image or video assets.
+- **Grid editor** changes the underlying preset. The two scenes use primary size, rotation, reverse, fractal scale and the line palette; Resonance also follows vertex count or mandala symmetry. Choose a **Live grid** mode to animate the full original preset instead. Switching views keeps the track playing.
+
 ### Basic Example
 
 ```jsx

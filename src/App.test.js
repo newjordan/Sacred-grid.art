@@ -1,53 +1,43 @@
 import { render, screen, fireEvent } from '@testing-library/react';
 import App from './App';
 
-test('grid mode renders canvas and hides audio UI', () => {
+// jsdom has no Canvas2D; exercise the real editor and its settings without a draw loop.
+jest.mock('./hooks/useSacredGridAnimation', () => () => ({ renderer: null }));
+
+beforeEach(async () => {
   render(<App />);
-  expect(screen.queryByText(/Audio Visualization/i)).not.toBeInTheDocument();
+  // Let the initial Green Flower preset import settle before interacting.
+  await screen.findByText('Vesica');
 });
 
-test('audio mode toggle switches to audio UI', () => {
-  render(<App />);
-  fireEvent.click(screen.getByText(/Audio Mode/i));
-  expect(screen.getByText(/Audio Visualization/i)).toBeInTheDocument();
+test('starts in Resonance with a demo ready, without autoplay', () => {
+  expect(screen.getByRole('combobox')).toHaveValue('resonance');
+  expect(screen.getByRole('button', { name: 'Play' })).toBeInTheDocument();
+  expect(screen.getByText('Vesica')).toBeInTheDocument();
+  expect(screen.queryByText(/Sacred Grid Controls/i)).not.toBeInTheDocument();
 });
 
-test('audio panel can be hidden and restored', () => {
-  render(<App />);
+test('grid editor and audio view retain the chosen response', () => {
+  fireEvent.change(screen.getByRole('combobox'), { target: { value: 'decagon' } });
+  fireEvent.click(screen.getByText(/Grid editor/i));
+  expect(screen.getByText(/Sacred Grid Controls/i)).toBeInTheDocument();
+  expect(screen.queryByText('Vesica')).not.toBeInTheDocument();
   fireEvent.click(screen.getByText(/Audio Mode/i));
-
-  fireEvent.click(screen.getByRole('button', { name: /hide/i }));
-  expect(screen.queryByText(/Audio Visualization/i)).not.toBeInTheDocument();
-
-  fireEvent.click(screen.getByRole('button', { name: /audio/i }));
-  expect(screen.getByText(/Audio Visualization/i)).toBeInTheDocument();
+  expect(screen.getByRole('combobox')).toHaveValue('decagon');
 });
 
-test('audio mode shows all visualization modes', () => {
-  render(<App />);
-  fireEvent.click(screen.getByText(/Audio Mode/i));
+test('the eye and H hide and restore the player without resetting intensity', () => {
+  fireEvent.change(screen.getByRole('slider', { name: 'Intensity' }), { target: { value: '1.32' } });
+  fireEvent.click(screen.getByRole('button', { name: /hide controls/i }));
+  expect(screen.queryByText('Vesica')).not.toBeInTheDocument();
+  fireEvent.keyDown(document.body, { key: 'h' });
+  expect(screen.getByRole('slider', { name: 'Intensity' })).toHaveValue('1.32');
+});
 
+test('audio mode retains the original live grid modes', () => {
   const select = screen.getByRole('combobox');
   const options = Array.from(select.options).map(o => o.value);
-  expect(options).toEqual(expect.arrayContaining(['none', 'react', 'drive', 'pulse', 'breathe', 'contour']));
-});
-
-test('audio mode shows intensity slider', () => {
-  render(<App />);
-  fireEvent.click(screen.getByText(/Audio Mode/i));
-  expect(screen.getByText(/Intensity/i)).toBeInTheDocument();
-});
-
-test('H button toggles all GUI on and off', () => {
-  render(<App />);
-
-  const guiToggle = screen.getByRole('button', { name: /toggle gui/i });
-  expect(screen.getByText(/Sacred Grid Controls/i)).toBeInTheDocument();
-
-  fireEvent.click(guiToggle);
-  expect(screen.queryByText(/Sacred Grid Controls/i)).not.toBeInTheDocument();
-  expect(screen.queryByText(/Audio Mode/i)).not.toBeInTheDocument();
-
-  fireEvent.click(guiToggle);
-  expect(screen.getByText(/Sacred Grid Controls/i)).toBeInTheDocument();
+  expect(options).toEqual(expect.arrayContaining(['none', 'react', 'drive', 'pulse', 'breathe', 'contour', 'harmonic']));
+  fireEvent.change(select, { target: { value: 'none' } });
+  expect(screen.getByRole('slider', { name: 'Intensity' })).toBeDisabled();
 });

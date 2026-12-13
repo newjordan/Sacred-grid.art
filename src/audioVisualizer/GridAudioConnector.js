@@ -1,7 +1,6 @@
 // src/audioVisualizer/GridAudioConnector.js
 import React, { useEffect, useRef, useState } from 'react';
 import AudioAnalyzer from './AudioAnalyzer';
-import { useSpring } from '@react-spring/web';
 import {
   extractAddressEnergy,
   aggregateOrbitEnergy,
@@ -22,6 +21,7 @@ export const computeHarmonicGlowIntensity = (trebleAtt, isBeat, responseIntensit
   clamp(trebleAtt * 4 * responseIntensity + (isBeat ? 6 : 0), 0, 20);
 
 const GridAudioConnector = ({
+  analyzer: externalAnalyzer,
   audioUrl = null,
   audioElement = null,
   getSettings = () => ({}),
@@ -32,20 +32,17 @@ const GridAudioConnector = ({
   beatMultiplier = 1.5,
   visualizationMode = 'react'
 }) => {
-  const [analyzer, setAnalyzer] = useState(null);
-  const [isBeat, setIsBeat] = useState(false);
+  const [internalAnalyzer, setAnalyzer] = useState(null);
+  const analyzer = externalAnalyzer || internalAnalyzer;
+  const pulseUntil = useRef(0);
   const harmonicStateRef = useRef({
     addressEnergy: new Float32Array(TOTAL_ADDRESSES),
     orbitEnergy: new Float32Array(ORBIT_COUNT),
     startMs: typeof performance !== 'undefined' ? performance.now() : Date.now(),
   });
 
-  const [, setBeatAnimation] = useSpring(() => ({
-    scale: 1,
-    config: { tension: 300, friction: 10 }
-  }));
-
   useEffect(() => {
+    if (externalAnalyzer !== undefined) return;
     const audioAnalyzer = new AudioAnalyzer({
       fftSize,
       audioUrl,
@@ -60,33 +57,18 @@ const GridAudioConnector = ({
       audioAnalyzer.initialize();
     }
 
-    return () => audioAnalyzer.disconnectAudio();
-  }, [audioUrl, audioElement, fftSize]);
+    return () => audioAnalyzer.dispose();
+  }, [audioUrl, audioElement, fftSize, externalAnalyzer]);
 
   useEffect(() => {
-    if (!analyzer) return;
-
+    if (!analyzer || visualizationMode === 'none') return;
     let animationFrame;
-
     const update = () => {
       if (analyzer.updateAudioData()) {
-        const data = analyzer.getAudioData();
-
-        if (data.isBeat) {
-          setIsBeat(true);
-          setBeatAnimation({ scale: 1 + (beatMultiplier - 1) * responseIntensity });
-          setTimeout(() => {
-            setIsBeat(false);
-            setBeatAnimation({ scale: 1 });
-          }, 100);
-        }
-
-        applyAudioToGrid(data, visualizationMode, analyzer.frequencyData);
+        applyAudioToGrid(analyzer.getAudioData(), visualizationMode, analyzer.frequencyData);
       }
-
       animationFrame = requestAnimationFrame(update);
     };
-
     animationFrame = requestAnimationFrame(update);
     return () => cancelAnimationFrame(animationFrame);
   }, [analyzer, beatMultiplier, responseIntensity, visualizationMode]);
@@ -116,6 +98,9 @@ const GridAudioConnector = ({
 
     const { bass, mid, treble, bassAtt, midAtt, trebleAtt } = data.energyBands;
     const r = responseIntensity;
+    const now = performance.now();
+    if (data.isBeat) pulseUntil.current = now + 100 * beatMultiplier;
+    const isBeat = now < pulseUntil.current;
 
     const primary = gridSettings?.shapes?.primary || {};
     const baseSize = primary.size || 350;
