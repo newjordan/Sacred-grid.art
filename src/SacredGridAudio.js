@@ -12,7 +12,7 @@ const SacredGridAudio = ({ gridRef, guiVisible = true, responseIntensity = 1, be
   const [track, setTrack] = useState(demo);
   const [playing, setPlaying] = useState(false);
   const [mode, setMode] = useState('react');
-  const [finish, setFinish] = useState('luminous');
+  const [finish, setFinish] = useState('resonance');
   const [gain, setGain] = useState(responseIntensity);
   const [time, setTime] = useState(0);
   const [duration, setDuration] = useState(0);

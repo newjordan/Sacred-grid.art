@@ -225,7 +225,7 @@ export default class Resonance {
     };
   }
 
-  // These are backing ornaments, never a substitute for the selected shape.
+  // Trace the harmonic crown over the completed grid, in primary-shape space.
   drawAccents(c, settings) {
     const primary = settings.shapes.primary;
     const { decagon } = this;
@@ -238,7 +238,7 @@ export default class Resonance {
     const grid = settings.colors.gradient.lines;
     const accent = grid.enabled && grid.colors.length ? grid.colors[grid.colors.length - 1] : settings.colors.lineColor;
     c.save();
-    const radius = clamp(Math.sqrt(primary.size / 282), 0.65, 1.18);
+    const radius = clamp(Math.sqrt(primary.size / 282), 0.65, 1.06);
     c.scale(radius, radius);
     // Larger circles continue the seed construction beyond the central flower.
     c.save();
@@ -262,6 +262,54 @@ export default class Resonance {
       ['#030920', '#432491', dusk, '#60eaff'], 0.79);
     c.scale(breathe, breathe);
     harmonicRose(c, n, angle, this.motion, decagon);
+    c.rotate(angle);
+    for (let i = 0; i < n; i++) {
+      ring(c, 158, frost, 0.33, 1.1, 158);
+      ring(c, 154, accent, 0.24, 0.8, 158);
+      halo(c, 306, 0, 86, decagon ? '#ff5f14' : '#00ecb0', 0.15 + voice * 0.09);
+      jewel(c, 316, 0, 4.5 + air * 3, decagon ? gold : frost);
+      c.rotate(TAU / n);
+    }
+    astrolabe(c, n, -angle * PHI, 316 / PHI, 0.74);
+    const inner = clamp(primary.fractal.scale * 2, 0.7, 1.35);
+    c.scale(inner, inner);
+    veil(c, n, Math.PI / n, 183 + 22 * pulse, spread * 0.41, -bend * 0.36, this.motion,
+      ['#241409', '#ffad4a', '#ffefaa'], 0.46);
+    const seed = 47 + 4 * Math.cos(t) + 6 * bass;
+    // Translucent enamel keeps the underlying fractal visible through the seed.
+    c.save();
+    c.globalCompositeOperation = 'source-over';
+    const enamel = c.createRadialGradient(0, 0, 0, 0, 0, seed * 2.6);
+    enamel.addColorStop(0, '#062534d9');
+    enamel.addColorStop(0.68, '#040b2499');
+    enamel.addColorStop(1, '#040b2400');
+    c.globalAlpha = 1;
+    c.fillStyle = enamel;
+    c.fillRect(-seed * 3, -seed * 3, seed * 6, seed * 6);
+    c.restore();
+    ring(c, seed * 2, gold, 0.94, 1);
+    ring(c, seed * 2 + 5, gold, 0.57, 0.8);
+    // Frame the seed with a golden-ratio ring and twelve hour marks.
+    c.save();
+    c.rotate(-angle * PHI);
+    ring(c, seed * PHI, gold, 0.58, 0.9);
+    c.fillStyle = gold;
+    for (let i = 0; i < 72; i++) {
+      c.globalAlpha = i % 6 === 0 ? 1 : 0.6;
+      const size = i % 6 === 0 ? 3 : 1.3;
+      c.fillRect(seed * PHI + 3.5, -size / 2, size, size);
+      c.rotate(TAU / 72);
+    }
+    c.restore();
+    ring(c, seed, frost, 0.95, 1.5);
+    for (let i = 0; i < 6; i++) {
+      ring(c, seed, frost, 0.95, 1.4, seed);
+      jewel(c, seed, 0, 3 + pulse * 2, gold);
+      jewel(c, seed * 2, 0, 2.8, gold);
+      c.rotate(TAU / 6);
+    }
+    halo(c, 0, 0, 80, gold, 0.22 + pulse * 0.3);
+    jewel(c, 0, 0, 9 + pulse * 6, gold);
     c.restore();
   }
 

@@ -603,17 +603,15 @@ class SacredGridRenderer {
                     ctx.globalCompositeOperation = 'lighter';
                     ctx.translate(centerX, centerY - effects.lift);
                     ctx.scale(effects.scale, effects.scale);
-                    if (effects.ornaments) {
-                        const { offsetX, offsetY } = this.settings.shapes.primary.position;
-                        ctx.save();
-                        ctx.translate(offsetX, offsetY);
-                        effects.drawAccents(ctx, this.settings);
-                        ctx.restore();
-                    }
                     ctx.translate(-centerX, -centerY);
                 }
                 this.flowerTiles.beginFrame(ctx);
                 this.drawShapes(centerX, centerY);
+                if (effects?.ornaments) {
+                    const { offsetX, offsetY } = this.settings.shapes.primary.position;
+                    ctx.translate(centerX + offsetX, centerY + offsetY);
+                    effects.drawAccents(ctx, this.settings);
+                }
             } finally {
                 ctx.restore();
                 this.settings = base;

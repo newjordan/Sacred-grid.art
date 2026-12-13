@@ -67,7 +67,7 @@ npm start
 Press **Play** for *Vesica*, the included 24-second loop, or **Open audio** for a local file. Audio stays in your browser. Press **H** to hide or restore the controls.
 
 - **Grid editor** edits the same running canvas. Load Green Flower, Green Goblin or Thin Pulse from **Presets**, or import your own JSON. Changes to the grid, primary and secondary shapes, gradients, stacking and line effects remain live during playback.
-- **Finish** controls the treatment, not the design. **Original** uses the grid without added lighting. **Luminous** adds live sky, trails, depth colors and Flower of Life filaments. **Resonance** and **Decagon** add a harmonic rose behind your primary shape, using its symmetry or tenfold symmetry respectively.
+- **Finish** controls the treatment, not the design. **Original** uses the grid without added lighting. **Luminous** adds live sky, trails, depth colors and Flower of Life filaments. **Resonance** (default) and **Decagon** overlay the harmonic rose, twin dials and illuminated seed on your live design, using primary-shape symmetry or tenfold symmetry respectively.
 - **Response** independently controls how the grid and both shape layers move with the music. Choose **No reaction** to leave just the preset and ambient motion. The finish and audio modulation never overwrite your saved preset.
 - **Live sky:** Stars, auroras and lighting are drawn procedurally every frame. The ribbons and flower share the same 18 F181 orbit energies. Bloom and trails use the visualizer’s own frames, not image or video assets.
 

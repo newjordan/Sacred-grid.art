@@ -10,8 +10,8 @@ beforeEach(async () => {
   await screen.findByText('Vesica');
 });
 
-test('starts in Luminous with a demo ready, without autoplay', () => {
-  expect(screen.getByLabelText('Grid finish')).toHaveValue('luminous');
+test('starts in Resonance with a demo ready, without autoplay', () => {
+  expect(screen.getByLabelText('Grid finish')).toHaveValue('resonance');
   expect(screen.getByRole('button', { name: 'Play' })).toBeInTheDocument();
   expect(screen.getByText('Vesica')).toBeInTheDocument();
   expect(screen.queryByText(/Sacred Grid Controls/i)).not.toBeInTheDocument();
