@@ -883,6 +883,15 @@ const SacredGrid = forwardRef(({ controlsVisible = true, guiVisible = true }, re
                 setPrimaryVertices(primary.vertices ?? primaryVertices);
                 setPrimaryRotation(primary.rotation ?? primaryRotation);
                 setUsePrimaryLineFactory(primary.useLineFactory ?? usePrimaryLineFactory);
+                setPrimarySpiralType(primary.spiralType ?? primarySpiralType);
+                setPrimaryTurns(primary.turns ?? primaryTurns);
+                setPrimaryArms(primary.arms ?? primaryArms);
+                setPrimaryMandalaStyle(primary.mandalaStyle ?? primaryMandalaStyle);
+                setPrimaryMandalaSymmetry(primary.mandalaSymmetry ?? primaryMandalaSymmetry);
+                setPrimaryMandalaLayers(primary.mandalaLayers ?? primaryMandalaLayers);
+                setPrimaryMandalaPetals(primary.mandalaPetals ?? primaryMandalaPetals);
+                setPrimaryMandalaComplexity(primary.mandalaComplexity ?? primaryMandalaComplexity);
+                setCustomMandalaData(primary.customMandalaData ?? customMandalaData);
                 if (primary.position) {
                     setPrimaryOffsetX(primary.position.offsetX ?? primaryOffsetX);
                     setPrimaryOffsetY(primary.position.offsetY ?? primaryOffsetY);
@@ -924,6 +933,14 @@ const SacredGrid = forwardRef(({ controlsVisible = true, guiVisible = true }, re
                 setSecondaryVertices(secondary.vertices ?? secondaryVertices);
                 setSecondaryRotation(secondary.rotation ?? secondaryRotation);
                 setUseSecondaryLineFactory(secondary.useLineFactory ?? useSecondaryLineFactory);
+                setSecondarySpiralType(secondary.spiralType ?? secondarySpiralType);
+                setSecondaryTurns(secondary.turns ?? secondaryTurns);
+                setSecondaryArms(secondary.arms ?? secondaryArms);
+                setSecondaryMandalaStyle(secondary.mandalaStyle ?? secondaryMandalaStyle);
+                setSecondaryMandalaSymmetry(secondary.mandalaSymmetry ?? secondaryMandalaSymmetry);
+                setSecondaryMandalaLayers(secondary.mandalaLayers ?? secondaryMandalaLayers);
+                setSecondaryMandalaPetals(secondary.mandalaPetals ?? secondaryMandalaPetals);
+                setSecondaryMandalaComplexity(secondary.mandalaComplexity ?? secondaryMandalaComplexity);
                 if (secondary.position) {
                     setSecondaryOffsetX(secondary.position.offsetX ?? secondaryOffsetX);
                     setSecondaryOffsetY(secondary.position.offsetY ?? secondaryOffsetY);

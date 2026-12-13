@@ -1,23 +1,8 @@
 // src/renderers/SacredGridRenderer.js
 // This is a refactored version of the renderer with the new naming structure
 import Resonance from './Resonance';
-import { ShapeType, AnimationMode } from '../constants/ShapeTypes';
-import {
-    ShapeDrawers,
-    drawPolygon,
-    drawFlowerOfLife,
-    drawMerkaba,
-    drawMetatronsCube,
-    drawTreeOfLife,
-    drawMandala,
-    drawCustomMandala,
-    drawCircle,
-    drawStar,
-    drawLissajous,
-    drawSpiral,
-    drawHexagon,
-    drawPentagon
-} from '../shapes/ShapeDrawers';
+import { ShapeType } from '../constants/ShapeTypes';
+import { FlowerTiles, ShapeDrawers } from '../shapes/ShapeDrawers';
 import RendererFactory, { RendererType } from './RendererFactory';
 import { getMultiEasedColor, getShapeColor } from '../utils/drawingUtils';
 import { calculateAnimationParams } from '../shapes/ShapeUtils';
@@ -33,7 +18,8 @@ class SacredGridRenderer {
         this.gridPoints = [];
         this.gridConnections = [];
         this.PHI = (1 + Math.sqrt(5)) / 2;
-        this.time = 0;
+        // Start inside the first loop so stacked Green Flower layers are visible on load.
+        this.time = 3900;
         this.postProcessor = null; // Will be initialized after canvas is ready
 
         // Initialize shape settings
@@ -43,6 +29,7 @@ class SacredGridRenderer {
 
         // Shape drawing registry - using the imported ShapeDrawers map
         this.shapeDrawers = ShapeDrawers;
+        this.flowerTiles = new FlowerTiles();
     }
 
     initialize() {
@@ -123,7 +110,8 @@ class SacredGridRenderer {
                 this.gridPoints.push({
                     x: offsetX + x * spacing + trigCache[goldenOffset].sin * 2,
                     y: offsetY + y * spacing + trigCache[goldenOffset].cos * 2,
-                    noiseOffset: Math.random() * 10,
+                    noiseOffset: goldenOffset * Math.PI,
+                    distance: Math.hypot(x, y) * spacing,
                 });
             }
         }
@@ -174,9 +162,10 @@ class SacredGridRenderer {
             this.animationFrame = null;
         }
         
-        const animate = (time = 0) => {
-            // Remove excessive logging to improve performance
-            this.time = time * this.settings.animation.speed;
+        let previous;
+        const animate = time => {
+            this.time += Math.min(time - (previous ?? time), 100) * this.settings.animation.speed;
+            previous = time;
             this.drawFrame();
             this.animationFrame = requestAnimationFrame(animate);
         };
@@ -250,46 +239,36 @@ class SacredGridRenderer {
             return;
         }
         
-        // Calculate animation parameters including the new movement parameters
-        // Use fractal context if available for symmetric timing
-        const fractalContext = shapeSettings._fractalContext || { depth: fractalDepth, childIndex: 0, totalChildren: 1 };
-        const { offsetX = 0, offsetY = 0, rotationOffset = 0 } = shapeSettings.animation ?
-            calculateAnimationParams(time, shapeSettings, this.settings, fractalContext.depth, fractalContext.childIndex, fractalContext.totalChildren) :
-            { offsetX: 0, offsetY: 0, rotationOffset: 0 };
-            
-        // Apply position offsets from animation
-        const adjustedCx = cx + offsetX;
-        const adjustedCy = cy + offsetY;
-        
-        // Apply rotation offset if needed
-        let adjustedRotation = shapeSettings.rotation || 0;
-        if (rotationOffset) {
-            adjustedRotation += rotationOffset;
+        const context = shapeSettings._fractalContext;
+        const level = (shapeSettings.fractal?.depth ?? fractalDepth) - fractalDepth;
+        const lit = this.resonance?.lit;
+        const adjustedSettings = { ...shapeSettings, size: radius, opacity };
+        // Compute once and pass the actual child radius to every drawer.
+        // The old second calculation silently reused the root size for all descendants.
+        // Siblings keep their common phase unless the artist requested variable timing.
+        const variable = context && shapeSettings.animation?.variableTiming;
+        const animation = calculateAnimationParams(time, adjustedSettings, this.settings,
+            context?.depth, variable ? context.childIndex : 0, variable ? context.totalChildren : 1);
+        const adjustedCx = cx + animation.offsetX;
+        const adjustedCy = cy + animation.offsetY;
+        adjustedSettings.rotation = (shapeSettings.rotation || 0) + animation.rotationOffset;
+        if (lit) {
+            // Preserve the preset's fades while bringing out fine, low-opacity linework.
+            const stacks = shapeSettings.stacking?.enabled ? shapeSettings.stacking.count : 0;
+            const exposure = (level === 0 ? 26 : 7 / level ** 1.6) / Math.max(1, Math.sqrt(stacks));
+            animation.finalOpacity = 1 - (1 - animation.finalOpacity) ** exposure;
         }
-
-        // Respect caller-provided opacity (used by stacked/fractal layers) while keeping values safe.
-        const fallbackOpacity = typeof shapeSettings.opacity === 'number' ? shapeSettings.opacity : 1;
-        const effectiveOpacity = Number.isFinite(opacity)
-            ? Math.max(0, Math.min(1, opacity))
-            : fallbackOpacity;
-        
-        // Create a modified shape settings object with the adjusted rotation
-        const adjustedSettings = {
-            ...shapeSettings,
-            rotation: adjustedRotation,
-            opacity: effectiveOpacity
-        };
-
-        // Draw the shape with adjusted position
-        this.renderer.drawCustomShape(drawFunc, {
-            cx: adjustedCx,
-            cy: adjustedCy,
-            radius,
-            thickness,
-            shapeSettings: adjustedSettings,
-            time,
-            globalSettings: this.settings,
-        });
+        if (animation.finalOpacity >= 1 / 510 && animation.dynamicRadius > 0) {
+            this.renderer.drawCustomShape(drawFunc, {
+                cx: adjustedCx, cy: adjustedCy, radius,
+                thickness: lit ? Math.max(0.55, thickness * (level ? 0.26 : 0.43)) : thickness,
+                shapeSettings: adjustedSettings, animation, level,
+                tiles: level >= 2 && shapeType === ShapeType.FLOWER_OF_LIFE && !variable ? this.flowerTiles : null,
+                motion: lit ? this.resonance.motion : null,
+                time: lit ? time + level * this.settings.colors.gradient.cycleDuration / 5 : time,
+                globalSettings: this.settings,
+            });
+        }
 
         // Draw recursive shapes if needed
         if (fractalDepth > 1 && shapeSettings.fractal) {
@@ -346,11 +325,12 @@ class SacredGridRenderer {
         // Calculate new parameters for child shapes
         // Size scaling: child shapes are sized proportionally to their fractal depth
         // Using fractal.scale for both positioning and sizing creates harmonious proportions
-        const sizeScaleFactor = fractal.sizeFalloff || fractal.scale || 0.5;
+        const sizeScaleFactor = fractal.sizeFalloff ?? fractal.scale ?? 0.5;
         const newRadius = radius * sizeScaleFactor;
         const positionRadius = radius * fractal.scale; // Fractal distance (positioning)
         const newThickness = thickness * fractal.thicknessFalloff;
         const newOpacity = opacity * fractal.thicknessFalloff;
+        if (newRadius < 0.35 || newOpacity <= 0 || newThickness <= 0) return;
 
         // Child count from fractal settings or default to 3
         const childCount = fractal.childCount || 3;
@@ -359,12 +339,11 @@ class SacredGridRenderer {
         // Mathematical constants for sacred geometry
         const PHI = 1.618033988749895; // Golden ratio
         const GOLDEN_ANGLE = Math.PI * (3 - Math.sqrt(5)); // ≈ 137.5° in radians
-        const SQRT3 = Math.sqrt(3);
-        const SQRT5 = Math.sqrt(5);
+
         
         // Determine if we should use sacred positioning
         const useSacredPositioning = fractal.sacredPositioning;
-        const sacredIntensity = fractal.sacredIntensity || 0.5;
+        const sacredIntensity = fractal.sacredIntensity ?? 0.5;
         
         // Create a stable seed based on shape properties (exclude time to avoid jitter)
         const seed = (shapeType.charCodeAt(0) || 0) + 
@@ -378,7 +357,7 @@ class SacredGridRenderer {
         };
         
         // Get a consistent pattern type for this shape (independent of time)
-        const patternType = this._getStablePatternType(shapeType, shapeSettings);
+        const patternType = useSacredPositioning ? this._getStablePatternType(shapeType, shapeSettings) : 0;
         
         // Calculate a stable rotation offset for the pattern
         // This ensures consistency across fractal levels
@@ -553,13 +532,7 @@ class SacredGridRenderer {
                     childIndex: i,
                     totalChildren: childCount
                 },
-                // Remove the problematic childPhaseShift - we'll use symmetric timing instead
-                animation: shapeSettings.animation ? {
-                    ...shapeSettings.animation
-                } : shapeSettings.animation
             };
-            
-
 
             // Recursive call with enhanced child settings
             this.drawShape(
@@ -607,36 +580,45 @@ class SacredGridRenderer {
             // Begin frame
             this.renderer.beginFrame();
 
-            if (this.settings.resonance) {
-                if (!this.resonance) this.resonance = new Resonance();
-                this.resonance.draw(this.renderer, this.settings);
-                this.applyModernPostProcessing();
-                this.renderer.endFrame();
-                return;
+            const base = this.settings;
+            if (!base.live) this.resonance = null;
+            else if (!this.resonance) this.resonance = new Resonance();
+            const effects = this.resonance;
+            const { width, height, ctx } = this.renderer;
+            const centerX = width / 2, centerY = height / 2;
+            ctx.save();
+            try {
+                if (effects) this.settings = effects.prepare(this.renderer, base);
+                const lit = effects?.lit;
+                if (lit) {
+                    ctx.clearRect(0, 0, width, height);
+                } else {
+                    this.renderer.clear(this.settings.colors.background);
+                }
+                if (this.settings.xyGrid?.show) this.drawXYGrid(centerX, centerY);
+                this.updateGridPoints();
+                this.drawGridLines();
+                this.drawGridDots();
+                if (lit) {
+                    ctx.globalCompositeOperation = 'lighter';
+                    ctx.translate(centerX, centerY - effects.lift);
+                    ctx.scale(effects.scale, effects.scale);
+                    if (effects.ornaments) {
+                        const { offsetX, offsetY } = this.settings.shapes.primary.position;
+                        ctx.save();
+                        ctx.translate(offsetX, offsetY);
+                        effects.drawAccents(ctx, this.settings);
+                        ctx.restore();
+                    }
+                    ctx.translate(-centerX, -centerY);
+                }
+                this.flowerTiles.beginFrame(ctx);
+                this.drawShapes(centerX, centerY);
+            } finally {
+                ctx.restore();
+                this.settings = base;
             }
-            this.resonance = null;
-
-            // Clear background
-            this.renderer.clear(this.settings.colors.background);
-
-            const centerX = this.renderer.width / 2;
-            const centerY = this.renderer.height / 2;
-
-            // Draw XY grid (below sacred grid)
-            if (this.settings.xyGrid && this.settings.xyGrid.show) {
-                this.drawXYGrid(centerX, centerY);
-                // Ensure global alpha is reset after drawing XY grid
-                this.renderer.resetGlobalAlpha();
-            }
-
-            // Draw sacred grid lines
-            this.drawGridLines();
-
-            // Draw grid dots
-            this.drawGridDots();
-
-            // Draw shapes
-            this.drawShapes(centerX, centerY);
+            if (effects?.lit) effects.finish(this.renderer, base);
 
             // Apply modern post-processing effects
             this.applyModernPostProcessing();
@@ -649,7 +631,7 @@ class SacredGridRenderer {
     }
     
     drawXYGrid(centerX, centerY) {
-        const { xyGrid, colors } = this.settings;
+        const { xyGrid } = this.settings;
         const { size, spacing, opacity, lineWidth, color, showLabels } = xyGrid;
         
         // Calculate grid boundaries
@@ -716,213 +698,93 @@ class SacredGridRenderer {
         this.renderer.resetGlobalAlpha();
     }
 
-    drawGridLines() {
-        const { grid, colors, mouse } = this.settings;
-
-        // Which pairs connect is fixed geometry, precomputed in
-        // buildGridConnections() whenever gridPoints changes. Only the
-        // animated properties (turbulence/opacity/width) need recomputing
-        // per frame.
-        const connectionsToRender = [];
-
-        for (const { point1: point, point2: otherPoint, dist } of this.gridConnections) {
-            const pointTurbulence = this.noise(
-                point.x * 0.01,
-                point.y * 0.01,
-                this.time + point.noiseOffset
-            );
-            const otherTurbulence = this.noise(
-                otherPoint.x * 0.01,
-                otherPoint.y * 0.01,
-                this.time + otherPoint.noiseOffset
-            );
-            const lineTurbulence = (pointTurbulence + otherTurbulence) * 0.5;
-            const breathingPhase =
-                this.time * grid.breathingSpeed + dist * 0.002 + lineTurbulence;
-            const baseOpacity =
-                grid.connectionOpacity *
-                (0.7 + Math.sin(breathingPhase) * 0.3 * grid.breathingIntensity);
-
-            const lineCenter = {
-                x: (point.x + otherPoint.x) / 2,
-                y: (point.y + otherPoint.y) / 2,
-            };
-            const lineMouseDist = Math.hypot(
-                lineCenter.x - mouse.position.x,
-                lineCenter.y - mouse.position.y
-            );
-            const lineMouseInfluence = mouse.enabled !== false ? Math.max(
-                0,
-                1 - lineMouseDist / mouse.influenceRadius
-            ) : 0;
-            const finalOpacity = baseOpacity * (1 + lineMouseInfluence);
-            const lineWidth = (0.5 + lineMouseInfluence) * grid.lineWidthMultiplier;
-
-            connectionsToRender.push({
-                point1: point,
-                point2: otherPoint,
-                opacity: finalOpacity,
-                width: lineWidth
-            });
-        }
-
-        // Second pass: Render all connections
-        // This improves performance by batching similar rendering operations
-        // and reduces state changes (like gradient calculations)
-        
-        if (colors.gradient.lines.enabled) {
-            // Pre-calculate the gradient color once for all gradient lines
-            const lineColor = getMultiEasedColor(
-                this.time,
-                colors.gradient.lines.colors,
-                1,
-                colors.gradient.cycleDuration,
-                colors.gradient.easing
-            );
-            
-            // Render all gradient lines together
-            for (const conn of connectionsToRender) {
-                this.renderer.setGlobalAlpha(conn.opacity);
-                
-                if (grid.useLineFactorySettings) {
-                    this.renderer.drawLine(
-                        conn.point1.x,
-                        conn.point1.y,
-                        conn.point2.x,
-                        conn.point2.y,
-                        lineColor,
-                        conn.width,
-                        this.settings.lineFactory
-                    );
-                } else {
-                    this.renderer.drawLine(
-                        conn.point1.x,
-                        conn.point1.y,
-                        conn.point2.x,
-                        conn.point2.y,
-                        lineColor,
-                        conn.width
-                    );
-                }
-                
-                this.renderer.resetGlobalAlpha();
-            }
-        } else {
-            // Render all non-gradient lines
-            const colorSettings = { rendererType: this.rendererType };
-            for (const conn of connectionsToRender) {
-                const lineColor = getShapeColor(conn.opacity, colors.scheme, this.renderer, colorSettings);
-
-                if (grid.useLineFactorySettings) {
-                    this.renderer.drawLine(
-                        conn.point1.x,
-                        conn.point1.y,
-                        conn.point2.x,
-                        conn.point2.y,
-                        lineColor,
-                        conn.width,
-                        this.settings.lineFactory
-                    );
-                } else {
-                    this.renderer.drawLine(
-                        conn.point1.x,
-                        conn.point1.y,
-                        conn.point2.x,
-                        conn.point2.y,
-                        lineColor,
-                        conn.width
-                    );
-                }
-            }
+    // Shared positions keep every edge attached to its dot. Evaluate noise
+    // once per vertex, not twice per edge (thousands of calls on dense grids).
+    updateGridPoints() {
+        const { grid } = this.settings;
+        const motion = this.resonance?.motion;
+        const time = this.time;
+        for (const p of this.gridPoints) {
+            p.turbulence = this.noise(p.x * 0.01, p.y * 0.01, time + p.noiseOffset);
+            p.light = 0;
+            p.drawX = p.x;
+            p.drawY = p.y;
+            if (!motion || !p.distance) continue;
+            const wave = Math.sin(time * grid.breathingSpeed - p.distance * 0.017);
+            const orbit = Math.round(p.distance / grid.spacing) % motion.orbits.length;
+            const energy = motion.orbits[orbit];
+            const drift = this.resonance.lit ? 0.035 * grid.breathingIntensity : 0;
+            const offset = wave * (drift + 0.017 * motion.bass + 0.012 * energy);
+            p.drawX += (p.x - this.renderer.width / 2) * offset;
+            p.drawY += (p.y - this.renderer.height / 2) * offset;
+            p.light = (wave + 1) * (energy + motion.pulse) * 0.5;
         }
     }
 
+    mouseWeight(x, y) {
+        const mouse = this.settings.mouse;
+        if (mouse.enabled === false || !mouse.influenceRadius) return 0;
+        const dx = x - mouse.position.x, dy = y - mouse.position.y;
+        const d2 = dx * dx + dy * dy;
+        return d2 >= mouse.influenceRadius ** 2 ? 0 : 1 - Math.sqrt(d2) / mouse.influenceRadius;
+    }
+
+    gridColor(channel) {
+        const { gradient, scheme } = this.settings.colors;
+        return gradient[channel].enabled ? getMultiEasedColor(this.time, gradient[channel].colors,
+            1, gradient.cycleDuration, gradient.easing) : getShapeColor(1, scheme, this.renderer, this.settings);
+    }
+
+    drawGridLines() {
+        const { grid, lineFactory } = this.settings;
+        if (!grid.connectionOpacity || !grid.lineWidthMultiplier) return;
+        const color = this.gridColor('lines');
+        const ctx = this.renderer.ctx;
+        const phase = this.time * grid.breathingSpeed;
+        // Quantize only the plain hairlines into opacity bands. Custom strokes
+        // and pointer-highlighted lines retain their individual widths and effects.
+        const batches = grid.useLineFactorySettings ? null : new Map();
+        for (const { point1: a, point2: b, dist } of this.gridConnections) {
+            const wave = Math.sin(phase + dist * 0.002 + (a.turbulence + b.turbulence) * 0.5);
+            const hover = this.mouseWeight((a.drawX + b.drawX) / 2, (a.drawY + b.drawY) / 2);
+            const strength = (0.7 + wave * 0.3 * grid.breathingIntensity) * (1 + hover + (a.light + b.light) * 0.5);
+            if (!batches || hover) {
+                this.renderer.setGlobalAlpha(Math.min(1, grid.connectionOpacity * strength));
+                this.renderer.drawLine(a.drawX, a.drawY, b.drawX, b.drawY, color,
+                    (0.5 + hover) * grid.lineWidthMultiplier, batches ? undefined : lineFactory);
+            } else {
+                const band = Math.round(strength * 24);
+                if (!batches.has(band)) batches.set(band, new Path2D());
+                const path = batches.get(band);
+                path.moveTo(a.drawX, a.drawY);
+                path.lineTo(b.drawX, b.drawY);
+            }
+        }
+        if (batches) {
+            ctx.strokeStyle = color;
+            ctx.lineWidth = 0.5 * grid.lineWidthMultiplier;
+            for (const [band, path] of batches) {
+                ctx.globalAlpha = Math.min(1, grid.connectionOpacity * band / 24);
+                ctx.stroke(path);
+            }
+        }
+        this.renderer.resetGlobalAlpha();
+    }
+
     drawGridDots() {
-        const { grid, colors, mouse } = this.settings;
-        
-        // Check if vertices should be shown
-        if (grid.showVertices === false) {
-            return; // Exit early if vertices should not be displayed
+        const { grid, mouse } = this.settings;
+        if (!grid.showVertices || !grid.baseDotSize) return;
+        const color = this.gridColor('dots');
+        const phase = this.time * grid.breathingSpeed;
+        for (const p of this.gridPoints) {
+            const hover = this.mouseWeight(p.drawX, p.drawY);
+            const wave = Math.sin(phase + p.noiseOffset);
+            const radius = grid.baseDotSize * (1 + wave * grid.breathingIntensity + p.light * 0.5)
+                * (1 + (mouse.maxScale - 1) * hover);
+            this.renderer.setGlobalAlpha(Math.min(1, 0.7 + 0.3 * wave + 0.3 * p.light));
+            this.renderer.drawCircle(p.drawX, p.drawY, Math.max(0, radius), color);
         }
-        
-        // Performance optimization: Pre-calculate shared computations
-        // and batch similar rendering operations
-        const dotsToRender = [];
-        let useGradient = colors.gradient.dots.enabled;
-        let gradientColor;
-        
-        // Pre-calculate gradient color if needed
-        if (useGradient) {
-            gradientColor = getMultiEasedColor(
-                this.time,
-                colors.gradient.dots.colors,
-                1,
-                colors.gradient.cycleDuration,
-                colors.gradient.easing
-            );
-        }
-        
-        // First pass: Calculate all dot properties
-        for (const point of this.gridPoints) {
-            // Calculate mouse influence
-            const distanceFromMouse = Math.hypot(
-                point.x - mouse.position.x,
-                point.y - mouse.position.y
-            );
-            const mouseInfluence = mouse.enabled !== false ? Math.max(
-                0,
-                1 - distanceFromMouse / mouse.influenceRadius
-            ) : 0;
-            
-            // Calculate dot size with breathing effect
-            const breathePhase = this.time * grid.breathingSpeed + point.noiseOffset;
-            const breathe = 1 + Math.sin(breathePhase) * grid.breathingIntensity;
-            const dotRadius = grid.baseDotSize * breathe * (1 + (mouse.maxScale - 1) * mouseInfluence);
-            
-            // Calculate alpha
-            const alpha = Math.max(
-                0,
-                Math.min(
-                    1,
-                    0.7 + 0.3 * Math.sin(breathePhase)
-                )
-            );
-            
-            // Store dot data for rendering
-            dotsToRender.push({
-                x: point.x,
-                y: point.y,
-                radius: dotRadius,
-                alpha: alpha
-            });
-        }
-        
-        // Second pass: Render all dots
-        if (useGradient) {
-            // Render all gradient dots together
-            for (const dot of dotsToRender) {
-                this.renderer.setGlobalAlpha(dot.alpha);
-                this.renderer.drawCircle(
-                    dot.x,
-                    dot.y,
-                    dot.radius,
-                    gradientColor
-                );
-            }
-            this.renderer.resetGlobalAlpha();
-        } else {
-            // Render all regular dots
-            const colorSettings = { rendererType: this.rendererType };
-            for (const dot of dotsToRender) {
-                const dotColor = getShapeColor(dot.alpha, colors.scheme, this.renderer, colorSettings);
-                this.renderer.drawCircle(
-                    dot.x,
-                    dot.y,
-                    dot.radius,
-                    dotColor
-                );
-            }
-        }
+        this.renderer.resetGlobalAlpha();
     }
 
     drawShapes(centerX, centerY) {
@@ -1030,9 +892,11 @@ class SacredGridRenderer {
         let shapeFractalDepth = secondary.fractal.depth;
         let shapeRotation = secondary.rotation;
         
+        const relationships = secondary.stacking?.mathRelationships ?? secondary.mathRelationships;
+
         // Apply harmonic ratio relationships if enabled
-        if (secondary.mathRelationships && secondary.mathRelationships.useHarmonicRatios === true) {
-            const harmonicRatio = secondary.mathRelationships.harmonicRatio || "1:1";
+        if (relationships?.useHarmonicRatios === true) {
+            const harmonicRatio = relationships.harmonicRatio || "1:1";
             
             // Parse the ratio into numerator and denominator
             let ratio = 1;
@@ -1065,8 +929,8 @@ class SacredGridRenderer {
         }
         
         // Apply symmetry operations if enabled
-        if (secondary.mathRelationships && secondary.mathRelationships.useSymmetryGroup === true) {
-            const operation = secondary.mathRelationships.symmetryOperation || "rotation";
+        if (relationships?.useSymmetryGroup === true) {
+            const operation = relationships.symmetryOperation || "rotation";
             
             // Add time-dependent animation for more dynamic motion
             const animTime = this.time * 0.001; // Slow down time for animation
@@ -1143,10 +1007,10 @@ class SacredGridRenderer {
         }
         
         // Add randomizer for spawn point if enabled
-        if (secondary.mathRelationships && secondary.mathRelationships.useRandomizer) {
+        if (relationships?.useRandomizer) {
             // Get the randomizer settings from the UI controls
-            const randomizerScale = secondary.mathRelationships.randomizerScale || 0.15;
-            const seedOffset = secondary.mathRelationships.randomSeedOffset || 0;
+            const randomizerScale = relationships.randomizerScale ?? 0.15;
+            const seedOffset = relationships.randomSeedOffset || 0;
             
             // We'll use a seeded random function based on the shape type and time
             // This creates a stable random effect that changes with each shape but is consistent
@@ -1157,8 +1021,8 @@ class SacredGridRenderer {
             };
             
             // Create random seeds based on shape properties to ensure consistent behavior
-            const randomSeedX = (shapeType.charCodeAt(0) || 0) + (primary.size * 0.1);
-            const randomSeedY = (shapeType.charCodeAt(1) || 0) + (primary.thickness * 0.5);
+            const randomSeedX = shapeType.charCodeAt(0) || 0;
+            const randomSeedY = shapeType.charCodeAt(1) || 0;
             
             // Apply random offset to position
             // Scale by primary shape size for proportional randomness

@@ -32,14 +32,14 @@ function App() {
   return (
     <div className="App">
       <SacredGrid ref={gridRef} controlsVisible={visible && editor} guiVisible={visible && editor} />
-      <SacredGridAudio gridRef={gridRef} guiVisible={visible && !editor} active={!editor} />
+      <SacredGridAudio gridRef={gridRef} guiVisible={visible && !editor} />
       {visible && !editor && (
         <div className="sg-brand"><Icon name="flower" size={38} />Sacred Grid</div>
       )}
       <nav className={`sg-actions${editor || !visible ? ' bottom' : ''}`} aria-label="View">
         {visible && <>
           <button className="sg-switch" onClick={() => setEditor(!editor)}>
-            <Icon name={editor ? 'audio' : 'grid'} />{editor ? 'Audio Mode' : 'Grid editor'}
+            <Icon name={editor ? 'audio' : 'grid'} />{editor ? 'Done editing' : 'Grid editor'}
           </button>
           {document.fullscreenEnabled && <button title={fs ? 'Exit fullscreen' : 'Fullscreen'} onClick={toggleFullscreen}>
             <Icon name={fs ? 'shrink' : 'expand'} />

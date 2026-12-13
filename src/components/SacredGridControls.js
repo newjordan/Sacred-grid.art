@@ -12,6 +12,12 @@ import PrimaryShapeSection from './sections/PrimaryShapeSection';
 import ExportControls from './panels/ExportControls.js';
 import PostProcessingSection from './sections/PostProcessingSection.js';
 
+import greenFlower from '../green_flower_2.json';
+import greenGoblin from '../presets/green_goblin.json';
+import thinPulse from '../presets/sacred-grid-settings_thin_pulse.json';
+
+const presets = { 'Green Flower': greenFlower, 'Green Goblin': greenGoblin, 'Thin Pulse': thinPulse };
+
 // Accept onImportSettings and onExport props
 const SacredGridControls = ({ settings, setSettings, toggleControls, rendererType, onImportSettings, onExport, onReset }) => {
 
@@ -101,20 +107,20 @@ const SacredGridControls = ({ settings, setSettings, toggleControls, rendererTyp
                 top: 20,
                 left: 10,
                 color: 'white',
-                background: 'rgba(255, 255, 255, 0.08)',
+                background: 'rgba(7, 18, 31, 0.91)',
                 backdropFilter: 'blur(12px)',
                 WebkitBackdropFilter: 'blur(12px)',
                 border: '1px solid rgba(255, 255, 255, 0.15)',
                 padding: '20px',
-                maxHeight: '90vh',
-                width: '420px',
+                maxHeight: 'calc(100dvh - 150px)',
+                width: 'min(420px, calc(100vw - 64px))',
                 overflowY: 'auto',
                 borderRadius: '16px',
                 boxShadow: '0 8px 32px rgba(0, 0, 0, 0.3), 0 0 0 1px rgba(255, 255, 255, 0.05) inset'
             }}
         >
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '15px' }}>
-                <h2 style={{ margin: 0 }}>Sacred Grid Controls</h2>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 12, marginBottom: '15px' }}>
+                <h2 style={{ margin: 0, fontSize: 19 }}>Sacred Grid Controls</h2>
                 {/* Container for buttons */}
                 <div style={{ display: 'flex', gap: '5px' }}>
                     {/* Import Settings Button */}
@@ -231,8 +237,19 @@ const SacredGridControls = ({ settings, setSettings, toggleControls, rendererTyp
                 </div>
             </div>
 
+            <label className="sg-presets">
+                Presets
+                <select aria-label="Load preset" value="" onChange={e => {
+                    const preset = presets[e.target.value];
+                    if (preset) onImportSettings(JSON.stringify(preset), false);
+                }}>
+                    <option value="" disabled>Load a design…</option>
+                    {Object.keys(presets).map(name => <option key={name}>{name}</option>)}
+                </select>
+            </label>
+
             {/* Grid Settings */}
-            <CollapsibleSection title="Grid Settings" initiallyOpen={true}>
+            <CollapsibleSection title="Grid Settings" initiallyOpen={false}>
                 <GridSettingsSection 
                     settings={settings} 
                     setSettings={setSettings} 
@@ -250,7 +267,7 @@ const SacredGridControls = ({ settings, setSettings, toggleControls, rendererTyp
             </CollapsibleSection>
 
             {/* Visual Settings */}
-            <CollapsibleSection title="Visual Settings" initiallyOpen={true}>
+            <CollapsibleSection title="Visual Settings" initiallyOpen={false}>
                 <VisualSettingsSection 
                     settings={settings} 
                     setSettings={setSettings} 

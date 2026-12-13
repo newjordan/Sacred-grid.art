@@ -1,6 +1,7 @@
 import { rosePoint } from './HarmonicRose';
 import AudioAnalyzer from '../audioVisualizer/AudioAnalyzer';
-import { drawFirmament, ResonanceMotion } from './Resonance';
+import { drawFirmament } from './Resonance';
+import { ResonanceMotion, respondToGrid } from '../audioVisualizer/GridResponse';
 
 it.each([44100, 48000])('separates vocals from kicks at %i Hz and reports each beat only once', sampleRate => {
   const analyzer = new AudioAnalyzer();
@@ -94,4 +95,20 @@ test('the sky draws live geometry in silence and responds to the active orbit at
   const active = project(1, 1);
   expect(active.star).not.toEqual(idle.star);
   expect(active.thread).not.toEqual(idle.thread);
+});
+
+it.each(['react', 'drive', 'pulse', 'breathe', 'contour', 'harmonic'])('%s modulates both layers and the grid without changing the design', mode => {
+  const preset = require('../presets/green_goblin.json');
+  const original = JSON.stringify(preset);
+  const motion = new ResonanceMotion();
+  motion.step(0.1, { ...signal, isBeat: true }, 1, 48000);
+  const frame = respondToGrid(preset, motion, mode);
+  for (const key of ['primary', 'secondary']) {
+    expect(frame.shapes[key].size).toBeGreaterThan(preset.shapes[key].size);
+    expect(frame.shapes[key].vertices).toBe(preset.shapes[key].vertices);
+    expect(frame.shapes[key].fractal).toEqual(preset.shapes[key].fractal);
+  }
+  expect(frame.grid.baseDotSize).toBeGreaterThan(preset.grid.baseDotSize);
+  expect(JSON.stringify(preset)).toBe(original);
+  expect(respondToGrid(preset, motion, 'none')).toBe(preset);
 });

@@ -15,7 +15,7 @@ export function drawHexagon(ctx, params) {
     const { cx, cy, radius, thickness, shapeSettings, time, globalSettings } = params;
 
     // Calculate animation parameters
-    const { dynamicRadius, finalOpacity } = calculateAnimationParams(
+    const { dynamicRadius, finalOpacity } = params.animation || calculateAnimationParams(
         time,
         shapeSettings,
         globalSettings
@@ -79,7 +79,7 @@ export function drawPentagon(ctx, params) {
     const { cx, cy, radius, thickness, shapeSettings, time, globalSettings } = params;
 
     // Calculate animation parameters
-    const { dynamicRadius, finalOpacity } = calculateAnimationParams(
+    const { dynamicRadius, finalOpacity } = params.animation || calculateAnimationParams(
         time,
         shapeSettings,
         globalSettings
@@ -581,22 +581,9 @@ export function drawPolygon(ctx, params) {
 
     // Calculate animation parameters with special handling for WebGL
     const isWebGL = ctx.isWebGLContext === true || typeof ctx.beginPath !== 'function';
-    let finalOpacity;
-
-    if (isWebGL) {
-        // Force maximum opacity in WebGL mode to ensure visibility
-        finalOpacity = 1.0;
-    } else {
-        // Use normal opacity calculation for Canvas2D
-        finalOpacity = calculateAnimationParams(time, shapeSettings, globalSettings).finalOpacity;
-    }
-    
-    // Use normal radius calculation
-    const { dynamicRadius } = calculateAnimationParams(
-        time,
-        shapeSettings,
-        globalSettings
-    );
+    const animation = params.animation || calculateAnimationParams(time, shapeSettings, globalSettings);
+    const { dynamicRadius } = animation;
+    const finalOpacity = isWebGL ? 1 : animation.finalOpacity;
 
     // Set the stroke style
     let strokeColor;
@@ -710,11 +697,112 @@ export function drawPolygon(ctx, params) {
     ctx.globalAlpha = 1;
 }
 
+// Trace each original circle with one strand per F181 orbit.
+// Each strand passes through the seed; high frequencies light the outer tips.
+function flowerLight(ctx, cx, cy, radius, rotation, color, opacity, motion) {
+    const tau = 2 * Math.PI;
+    const { clock, orbits, voice, air, pulse } = motion;
+    const turn = clock * 0.38;
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.rotate(rotation);
+    ctx.lineWidth = 1;
+    ctx.strokeStyle = color;
+    for (let j = 0; j < orbits.length; j++) {
+        const f = (j + 1) / orbits.length;
+        const r = radius * (1 - f * (0.18 + 0.12 * Math.sin(turn) + 0.13 * voice));
+        const phase = (0.28 * Math.cos(turn / 1.618) + 0.08 * orbits[j]) * f;
+        ctx.globalAlpha = opacity * (0.14 + 0.17 * orbits[j]);
+        ctx.beginPath();
+        for (let i = 0; i < 6; i++) {
+            const angle = phase + i * tau / 6;
+            const x = r * Math.cos(angle), y = r * Math.sin(angle);
+            ctx.moveTo(x + r, y);
+            ctx.arc(x, y, r, 0, tau);
+        }
+        ctx.stroke();
+    }
+    for (let i = 0; i < 6; i++) {
+        const a = i * tau / 6;
+        const x = radius * Math.cos(a), y = radius * Math.sin(a);
+        const head = a + turn;
+        ctx.strokeStyle = '#d5fff6';
+        ctx.globalAlpha = opacity;
+        ctx.lineWidth = 1.55;
+        ctx.beginPath();
+        ctx.arc(x, y, radius, head - 0.42, head);
+        ctx.stroke();
+        ctx.fillStyle = '#fff0b5';
+        ctx.beginPath();
+        ctx.arc(x + radius * Math.cos(head), y + radius * Math.sin(head), 3 + air * 2, 0, tau);
+        ctx.moveTo(x * 2 + 3 + pulse * 2, y * 2);
+        ctx.arc(x * 2, y * 2, 3 + pulse * 2, 0, tau);
+        ctx.fill();
+    }
+    ctx.restore();
+}
+
+function strokeFlower(ctx, cx, cy, r, rotation, color, thickness) {
+    const tau = Math.PI * 2;
+    ctx.strokeStyle = color;
+    ctx.lineWidth = thickness;
+    ctx.beginPath();
+    ctx.arc(cx, cy, r, 0, tau);
+    for (let i = 0; i < 6; i++) {
+        const angle = rotation + i * tau / 6;
+        const x = cx + r * Math.cos(angle), y = cy + r * Math.sin(angle);
+        ctx.moveTo(x + r, y);
+        ctx.arc(x, y, r, 0, tau);
+    }
+    ctx.stroke();
+}
+
+// A depth-four stack can contain over a thousand identical small flowers.
+// Rasterize each distinct leaf **this frame** at screen resolution, then
+// instance it at the exact recursive positions. Never reuse across frames.
+export class FlowerTiles {
+    pool = [];
+    keys = new Map();
+
+    beginFrame(ctx) {
+        this.keys.clear();
+        const { a, b } = ctx.getTransform();
+        this.scale = Math.hypot(a, b);
+    }
+
+    draw(ctx, cx, cy, radius, rotation, color, thickness) {
+        const scale = this.scale;
+        const size = Math.ceil((4 * radius + thickness) * scale + 4);
+        const key = `${radius}:${rotation}:${color}:${thickness}:${scale}`;
+        let tile = this.keys.get(key);
+        if (!tile) {
+            if (size > 192 || this.keys.size >= 32) {
+                strokeFlower(ctx, cx, cy, radius, rotation, color, thickness);
+                return;
+            }
+            const index = this.keys.size;
+            if (!this.pool[index]) {
+                const canvas = document.createElement('canvas');
+                canvas.width = canvas.height = 192;
+                this.pool[index] = canvas.getContext('2d');
+            }
+            tile = this.pool[index];
+            tile.setTransform(1, 0, 0, 1, 0, 0);
+            tile.clearRect(0, 0, size, size);
+            tile.setTransform(scale, 0, 0, scale, size / 2, size / 2);
+            strokeFlower(tile, 0, 0, radius, rotation, color, thickness);
+            this.keys.set(key, tile);
+        }
+        const span = size / scale;
+        ctx.drawImage(tile.canvas, 0, 0, size, size, cx - span / 2, cy - span / 2, span, span);
+    }
+}
+
 export function drawFlowerOfLife(ctx, params) {
     const { cx, cy, radius, thickness, shapeSettings, time, globalSettings } = params;
 
     // Calculate animation parameters
-    const { dynamicRadius, finalOpacity } = calculateAnimationParams(
+    const { dynamicRadius, finalOpacity } = params.animation || calculateAnimationParams(
         time,
         shapeSettings,
         globalSettings
@@ -795,24 +883,14 @@ export function drawFlowerOfLife(ctx, params) {
                 }
             }
         } else {
-            // Canvas2D mode
-            ctx.strokeStyle = strokeColor;
-            ctx.lineWidth = thickness;
-            
-            // Draw the central circle
-            ctx.beginPath();
-            ctx.arc(cx, cy, dynamicRadius, 0, Math.PI * 2);
-            ctx.stroke();
-            
-            // Draw six surrounding circles arranged in a hexagon
-            for (let i = 0; i < 6; i++) {
-                const angle = rotation + (i * 2 * Math.PI) / 6;
-                const x = cx + dynamicRadius * Math.cos(angle);
-                const y = cy + dynamicRadius * Math.sin(angle);
-                
-                ctx.beginPath();
-                ctx.arc(x, y, dynamicRadius, 0, Math.PI * 2);
-                ctx.stroke();
+            const r = dynamicRadius;
+            if (params.tiles) {
+                params.tiles.draw(ctx, cx, cy, r, rotation, strokeColor, thickness);
+            } else {
+                strokeFlower(ctx, cx, cy, r, rotation, strokeColor, thickness);
+            }
+            if (params.motion && params.level === 0 && r > 8) {
+                flowerLight(ctx, cx, cy, r, rotation, strokeColor, finalOpacity, params.motion);
             }
         }
     }
@@ -825,7 +903,7 @@ export function drawMerkaba(ctx, params) {
     const { cx, cy, radius, thickness, shapeSettings, time, globalSettings } = params;
 
     // Calculate animation parameters
-    const { dynamicRadius, finalOpacity } = calculateAnimationParams(
+    const { dynamicRadius, finalOpacity } = params.animation || calculateAnimationParams(
         time,
         shapeSettings,
         globalSettings
@@ -922,7 +1000,7 @@ export function drawCircle(ctx, params) {
     const { cx, cy, radius, thickness, shapeSettings, time, globalSettings } = params;
 
     // Calculate animation parameters
-    const { dynamicRadius, finalOpacity } = calculateAnimationParams(
+    const { dynamicRadius, finalOpacity } = params.animation || calculateAnimationParams(
         time,
         shapeSettings,
         globalSettings
@@ -983,7 +1061,7 @@ export function drawStar(ctx, params) {
     const { cx, cy, radius, thickness, shapeSettings, time, globalSettings } = params;
 
     // Calculate animation parameters
-    const { dynamicRadius, finalOpacity } = calculateAnimationParams(
+    const { dynamicRadius, finalOpacity } = params.animation || calculateAnimationParams(
         time,
         shapeSettings,
         globalSettings
@@ -1016,7 +1094,9 @@ export function drawStar(ctx, params) {
     const vertices = [];
     for (let i = 0; i < points * 2; i++) {
         const angle = rotation + i * Math.PI / points - Math.PI / 2;
-        const r = i % 2 === 0 ? dynamicRadius : dynamicRadius * innerRadius;
+        const band = shapeSettings.vertexFrequencies;
+        const boost = band ? band[i % band.length] * shapeSettings.vertexAudioIntensity : 0;
+        const r = dynamicRadius * (i % 2 === 0 ? 1 : innerRadius) * (1 + boost);
         vertices.push({
             x: cx + r * Math.cos(angle),
             y: cy + r * Math.sin(angle)
@@ -1062,7 +1142,7 @@ export function drawLissajous(ctx, params) {
     const { cx, cy, radius, thickness, shapeSettings, time, globalSettings } = params;
 
     // Calculate animation parameters
-    const { dynamicRadius, finalOpacity } = calculateAnimationParams(
+    const { dynamicRadius, finalOpacity } = params.animation || calculateAnimationParams(
         time,
         shapeSettings,
         globalSettings
@@ -1128,7 +1208,7 @@ export function drawSpiral(ctx, params) {
     const { cx, cy, radius, thickness, shapeSettings, time, globalSettings } = params;
 
     // Calculate animation parameters
-    const { dynamicRadius, finalOpacity } = calculateAnimationParams(
+    const { dynamicRadius, finalOpacity } = params.animation || calculateAnimationParams(
         time,
         shapeSettings,
         globalSettings
@@ -1244,7 +1324,7 @@ export function drawMetatronsCube(ctx, params) {
     const { cx, cy, radius, thickness, shapeSettings, time, globalSettings } = params;
 
     // Calculate animation parameters
-    const { dynamicRadius, finalOpacity } = calculateAnimationParams(
+    const { dynamicRadius, finalOpacity } = params.animation || calculateAnimationParams(
         time,
         shapeSettings,
         globalSettings
@@ -1338,7 +1418,7 @@ export function drawTreeOfLife(ctx, params) {
     const { cx, cy, radius, thickness, shapeSettings, time, globalSettings } = params;
 
     // Calculate animation parameters
-    const { dynamicRadius, finalOpacity } = calculateAnimationParams(
+    const { dynamicRadius, finalOpacity } = params.animation || calculateAnimationParams(
         time,
         shapeSettings,
         globalSettings
@@ -1444,7 +1524,7 @@ export function drawMandala(ctx, params) {
     const { cx, cy, radius, thickness, shapeSettings, time, globalSettings } = params;
 
     // Calculate animation parameters
-    const { dynamicRadius, finalOpacity } = calculateAnimationParams(
+    const { dynamicRadius, finalOpacity } = params.animation || calculateAnimationParams(
         time,
         shapeSettings,
         globalSettings
@@ -1776,7 +1856,7 @@ export function drawCustomMandala(ctx, params) {
     if (customMandalaData.length === 0) return;
 
     // Calculate animation parameters
-    const { dynamicRadius, finalOpacity } = calculateAnimationParams(
+    const { dynamicRadius, finalOpacity } = params.animation || calculateAnimationParams(
         time,
         shapeSettings,
         globalSettings

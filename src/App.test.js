@@ -10,20 +10,20 @@ beforeEach(async () => {
   await screen.findByText('Vesica');
 });
 
-test('starts in Resonance with a demo ready, without autoplay', () => {
-  expect(screen.getByRole('combobox')).toHaveValue('resonance');
+test('starts in Luminous with a demo ready, without autoplay', () => {
+  expect(screen.getByLabelText('Grid finish')).toHaveValue('luminous');
   expect(screen.getByRole('button', { name: 'Play' })).toBeInTheDocument();
   expect(screen.getByText('Vesica')).toBeInTheDocument();
   expect(screen.queryByText(/Sacred Grid Controls/i)).not.toBeInTheDocument();
 });
 
 test('grid editor and audio view retain the chosen response', () => {
-  fireEvent.change(screen.getByRole('combobox'), { target: { value: 'decagon' } });
+  fireEvent.change(screen.getByLabelText('Grid finish'), { target: { value: 'decagon' } });
   fireEvent.click(screen.getByText(/Grid editor/i));
   expect(screen.getByText(/Sacred Grid Controls/i)).toBeInTheDocument();
   expect(screen.queryByText('Vesica')).not.toBeInTheDocument();
-  fireEvent.click(screen.getByText(/Audio Mode/i));
-  expect(screen.getByRole('combobox')).toHaveValue('decagon');
+  fireEvent.click(screen.getByText(/Done editing/i));
+  expect(screen.getByLabelText('Grid finish')).toHaveValue('decagon');
 });
 
 test('the eye and H hide and restore the player without resetting intensity', () => {
@@ -35,7 +35,7 @@ test('the eye and H hide and restore the player without resetting intensity', ()
 });
 
 test('audio mode retains the original live grid modes', () => {
-  const select = screen.getByRole('combobox');
+  const select = screen.getByLabelText('Visualization mode');
   const options = Array.from(select.options).map(o => o.value);
   expect(options).toEqual(expect.arrayContaining(['none', 'react', 'drive', 'pulse', 'breathe', 'contour', 'harmonic']));
   fireEvent.change(select, { target: { value: 'none' } });

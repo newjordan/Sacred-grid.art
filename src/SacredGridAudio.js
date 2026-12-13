@@ -1,23 +1,22 @@
 import React, { useState, useEffect, useRef } from 'react';
-import GridAudioConnector from './audioVisualizer/GridAudioConnector';
 import AudioAnalyzer from './audioVisualizer/AudioAnalyzer';
 import Icon from './components/Icon';
 
 const demo = { url: `${process.env.PUBLIC_URL}/sample.mp3`, name: 'Vesica' };
 const format = seconds => `${Math.floor(seconds / 60)}:${String(Math.floor(seconds % 60)).padStart(2, '0')}`;
 
-const SacredGridAudio = ({ gridRef, guiVisible = true, active = true, responseIntensity = 1, beatMultiplier = 1.5 }) => {
+const SacredGridAudio = ({ gridRef, guiVisible = true, responseIntensity = 1, beatMultiplier = 1.5 }) => {
   const audio = useRef(null);
   const file = useRef(null);
   const graph = useRef(null);
   const [track, setTrack] = useState(demo);
   const [playing, setPlaying] = useState(false);
-  const [mode, setMode] = useState('resonance');
+  const [mode, setMode] = useState('react');
+  const [finish, setFinish] = useState('luminous');
   const [gain, setGain] = useState(responseIntensity);
   const [time, setTime] = useState(0);
   const [duration, setDuration] = useState(0);
   const [error, setError] = useState('');
-  const scene = mode === 'resonance' || mode === 'decagon';
 
   useEffect(() => () => {
     graph.current?.dispose();
@@ -27,17 +26,13 @@ const SacredGridAudio = ({ gridRef, guiVisible = true, active = true, responseIn
     if (track !== demo) URL.revokeObjectURL(track.url);
   }, [track]);
 
-  // The grid owns the only drawing loop. Never persist transient audio changes
-  // to the editor, and restore the latest preset even after a mode switch.
+  // The renderer merges this transient channel with the current preset.
+  // Opening the editor must never stop analysis or swap the drawing loop.
   useEffect(() => {
     const grid = gridRef.current;
-    if (!grid || !active) return;
-    grid.updateSettings({ ...grid.getSettings(), resonance: scene ? { analyzer: graph.current, mode, gain, controls: guiVisible } : null });
-    return () => {
-      const current = gridRef.current;
-      current?.updateSettings({ ...current.getSettings(), resonance: null });
-    };
-  }, [gridRef, active, scene, mode, gain, playing, guiVisible]);
+    grid?.updateSettings({ live: { analyzer: graph.current, mode, gain, finish, beatMultiplier, controls: guiVisible } });
+    return () => grid?.updateSettings({ live: null });
+  }, [gridRef, mode, gain, playing, guiVisible, finish, beatMultiplier]);
 
   const play = () => {
     setError('');
@@ -75,10 +70,6 @@ const SacredGridAudio = ({ gridRef, guiVisible = true, active = true, responseIn
       onLoadedMetadata={e => setDuration(Number.isFinite(e.target.duration) ? e.target.duration : 0)}
       onTimeUpdate={e => setTime(e.target.currentTime)}
       onError={() => { setPlaying(false); setError('Unable to play this track. Try another audio file.'); }} />
-    {active && !scene && mode !== 'none' && playing && <GridAudioConnector
-      analyzer={graph.current} getSettings={() => gridRef.current?.getSettings()}
-      onUpdateSettings={s => gridRef.current?.updateSettings(s)}
-      responseIntensity={gain} beatMultiplier={beatMultiplier} visualizationMode={mode} />}
     {guiVisible && <section className="sg-deck" aria-label="Audio visualization">
       {error && <div role="alert">{error}</div>}
       <div className="sg-player">
@@ -106,21 +97,25 @@ const SacredGridAudio = ({ gridRef, guiVisible = true, active = true, responseIn
       </div>
       <div className="sg-response">
         <label className="sg-mode">
-          <Icon name={scene ? 'flower' : 'audio'} size={20} />
+          <span>Finish</span>
+          <select aria-label="Grid finish" value={finish} onChange={e => setFinish(e.target.value)}>
+            <option value="classic">Original</option>
+            <option value="luminous">Luminous</option>
+            <option value="resonance">Resonance</option>
+            <option value="decagon">Decagon</option>
+          </select>
+          <Icon name="down" size={15} />
+        </label>
+        <label className="sg-mode">
+          <span>Response</span>
           <select aria-label="Visualization mode" value={mode} onChange={e => setMode(e.target.value)}>
-            <optgroup label="Sacred harmonics">
-              <option value="resonance">Resonance</option>
-              <option value="decagon">Decagon</option>
-            </optgroup>
-            <optgroup label="Live grid">
-              <option value="react">Reactive</option>
-              <option value="drive">Drive</option>
-              <option value="pulse">Pulse</option>
-              <option value="breathe">Breathe</option>
-              <option value="contour">Contour</option>
-              <option value="harmonic">F181 Harmonic</option>
-              <option value="none">No reaction</option>
-            </optgroup>
+            <option value="react">Reactive</option>
+            <option value="drive">Drive</option>
+            <option value="pulse">Pulse</option>
+            <option value="breathe">Breathe</option>
+            <option value="contour">Contour</option>
+            <option value="harmonic">F181 Harmonic</option>
+            <option value="none">No reaction</option>
           </select>
           <Icon name="down" size={15} />
         </label>

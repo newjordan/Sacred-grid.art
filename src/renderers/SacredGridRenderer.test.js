@@ -35,3 +35,45 @@ describe('SacredGridRenderer.noise', () => {
     }
   });
 });
+
+// Exercise the actual legacy draw traversal, not a second scene or overlay.
+describe('live preset rendering', () => {
+  const preset = require('../presets/green_goblin.json');
+  const makeRenderer = () => {
+    const renderer = new SacredGridRenderer(null, JSON.parse(JSON.stringify(preset)));
+    renderer.renderer = {
+      width: 800, height: 600,
+      drawCustomShape: jest.fn(),
+    };
+    return renderer;
+  };
+
+  it('passes scaled radii to recursive flower drawers and keeps stacked layers', () => {
+    const r = makeRenderer();
+    const original = JSON.stringify(r.settings);
+    r.drawPrimaryShape(400, 300);
+    const frames = r.renderer.drawCustomShape.mock.calls.map(([, params]) => params);
+    expect(frames.filter(f => f.level === 0)).toHaveLength(2);
+    expect(frames[1].shapeSettings.size).toBe(frames[0].shapeSettings.size / 2);
+    expect(frames[2].shapeSettings.size).toBe(frames[0].shapeSettings.size / 4);
+    expect(JSON.stringify(r.settings)).toBe(original);
+  });
+
+  it('uses the preset’s nested secondary harmonic ratio', () => {
+    const r = makeRenderer();
+    const { primary, secondary } = r.settings.shapes;
+    secondary.stacking.mathRelationships = { useHarmonicRatios: true, harmonicRatio: '1:2' };
+    r.drawSecondaryShape(400, 300);
+    expect(r.renderer.drawCustomShape.mock.calls[0][1].radius).toBe(primary.size / 2);
+    expect(secondary.size).toBe(preset.shapes.secondary.size);
+  });
+
+  it('evaluates noise once per vertex regardless of connection count', () => {
+    const r = makeRenderer();
+    r.generateGridPoints();
+    const noise = jest.spyOn(r, 'noise');
+    r.updateGridPoints();
+    expect(r.gridConnections.length).toBeGreaterThan(r.gridPoints.length);
+    expect(noise).toHaveBeenCalledTimes(r.gridPoints.length);
+  });
+});

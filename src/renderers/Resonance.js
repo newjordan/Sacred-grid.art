@@ -1,7 +1,8 @@
+import { ResonanceMotion, respondToGrid } from '../audioVisualizer/GridResponse';
 import { harmonicRose } from './HarmonicRose';
 import { ShapeType } from '../constants/ShapeTypes';
 import {
-  aggregateOrbitEnergy, extractAddressEnergy, TOTAL_ADDRESSES, ORBIT_COUNT, DECAGON_ORDER,
+  ORBIT_COUNT, DECAGON_ORDER,
 } from '../audioVisualizer/F181HarmonicAddressing';
 
 const TAU = Math.PI * 2;
@@ -9,57 +10,6 @@ const PHI = (1 + Math.sqrt(5)) / 2;
 const gold = '#ffcb76';
 const frost = '#adfff2';
 const clamp = (x, low = 0, high = 1) => Math.max(low, Math.min(high, x));
-
-// All time constants are in seconds. Integrate velocity rather than multiplying
-// elapsed time by a changing audio level (which would make the flower jump).
-export class ResonanceMotion {
-  clock = 0;
-  bass = 0;
-  voice = 0;
-  air = 0;
-  pulse = 0;
-  addresses = new Float32Array(TOTAL_ADDRESSES);
-  energy = new Float32Array(ORBIT_COUNT);
-  orbits = new Float32Array(ORBIT_COUNT);
-  spectrum = new Float32Array(30);
-  ripple = 1;
-
-  step(dt, data, gain, sampleRate) {
-    const bands = data?.energyBands;
-    const follow = (value, target, attack, release) =>
-      value + (target - value) * (1 - Math.exp(-dt / (target > value ? attack : release)));
-    this.bass = follow(this.bass, clamp((bands?.bass || 0) * gain * 0.42), 0.045, 0.23);
-    this.voice = follow(this.voice, clamp((bands?.mid || 0) * gain * 0.65), 0.12, 0.42);
-    this.air = follow(this.air, clamp((bands?.treble || 0) * gain), 0.035, 0.18);
-    this.pulse = data?.isBeat ? clamp(gain) : this.pulse * Math.exp(-dt / 0.23);
-    this.ripple = data?.isBeat && gain > 0 ? 0 : Math.min(1, this.ripple + dt * 1.3);
-    this.clock += dt * (1 + this.voice * 1.8 + this.pulse * 1.2);
-
-    // The dial is a log-frequency spectrum, repeated once per petal.
-    for (let i = 0; i < this.spectrum.length; i++) {
-      let level = 0;
-      if (data) {
-        const bins = data.frequencyData;
-        const bin = Math.round(45 * 2 ** (i * 8 / this.spectrum.length) / sampleRate * 2 * bins.length);
-        level = clamp(((bins[bin] || 0) / 255) ** 2 * gain);
-      }
-      this.spectrum[i] = follow(this.spectrum[i], level, 0.036, 0.16);
-    }
-
-    // Assign the 18 F181 orbits to successive mirrored filaments. Normalize
-    // against the dominant orbit, not total FFT power, and gate silence.
-    let peak = 1;
-    if (data) {
-      extractAddressEnergy(data.frequencyData, sampleRate, data.frequencyData.length * 2, this.addresses);
-      aggregateOrbitEnergy(this.addresses, this.energy);
-      for (const e of this.energy) peak = Math.max(peak, e);
-    }
-    for (let i = 0; i < ORBIT_COUNT; i++) {
-      const target = data ? clamp(this.energy[i] / peak * gain) : 0;
-      this.orbits[i] = follow(this.orbits[i], target, 0.08, 0.35);
-    }
-  }
-}
 
 function surface(w, h) {
   const canvas = document.createElement('canvas');
@@ -237,29 +187,28 @@ function astrolabe(c, n, angle, radius, strength, spectrum) {
 export default class Resonance {
   motion = new ResonanceMotion();
 
-  draw(renderer, settings) {
-    const { width, height, ctx: c } = renderer;
-    const { analyzer, gain, mode } = settings.resonance;
-    const primary = settings.shapes.primary;
+  prepare(renderer, settings) {
+    const { width, height } = renderer;
+    const { analyzer, gain, mode, finish, beatMultiplier, controls } = settings.live;
     const now = performance.now();
     const dt = clamp((now - (this.lastTime ?? now)) / 1000, 0, 0.1);
     this.lastTime = now;
-    const data = analyzer?.updateAudioData() ? analyzer.getAudioData() : null;
+    this.dt = dt;
+    const data = mode !== 'none' && analyzer?.updateAudioData() ? analyzer.getAudioData() : null;
     this.motion.step(dt, data, gain, analyzer?.audioContext?.sampleRate);
-    const { bass, voice, air, pulse, ripple, spectrum, clock: t } = this.motion;
-    const decagon = mode === 'decagon';
-    const symmetry = primary.type === ShapeType.FLOWER_OF_LIFE ? 6 :
-      primary.type === ShapeType.MANDALA ? primary.mandalaSymmetry : primary.vertices;
-    const n = decagon ? DECAGON_ORDER : clamp(Math.round(symmetry), 3, 12);
-    const angle = primary.rotation * TAU / 360 + t * 0.046 * (primary.animation.reverse ? -1 : 1);
-    const framing = settings.resonance.controls ? 1 : 0;
+    const frame = respondToGrid(settings, this.motion, mode, beatMultiplier);
+    this.lit = finish !== 'classic';
+    this.ornaments = finish === 'resonance' || finish === 'decagon';
+    this.decagon = finish === 'decagon';
+    const framing = controls ? 1 : 0;
     this.inset = framing + ((this.inset ?? framing) - framing) * Math.exp(-dt * 7);
-    const lift = this.inset * Math.min(height * 0.051, width < 700 ? 48 : 40);
-    const scale = Math.min(width / 1030, height / (1050 + 130 * this.inset)) * clamp(Math.sqrt(primary.size / 282), 0.65, 1.35);
-    const breathe = 1 + 0.033 * Math.sin(t * 0.72) + 0.064 * bass + 0.038 * pulse;
-    const grid = settings.colors.gradient.lines;
-    const accent = grid.enabled && grid.colors.length ? grid.colors[grid.colors.length - 1] : settings.colors.lineColor;
-    if (this.width !== width || this.height !== height) {
+    this.lift = this.lit ? this.inset * Math.min(height * 0.051, width < 700 ? 48 : 40) : 0;
+    this.scale = this.lit ? Math.min(width / 1030, height / (1050 + 130 * this.inset)) : 1;
+    if (!this.lit) {
+      this.echo = null;
+      return frame;
+    }
+    if (!this.echo || this.width !== width || this.height !== height) {
       this.width = width;
       this.height = height;
       this.stars = starSeeds(Math.hypot(width, height) / 2);
@@ -269,12 +218,28 @@ export default class Resonance {
       this.skyLayer = surface(width * skyScale, height * skyScale);
       this.bloom = surface(width * ratio / 8, height * ratio / 8);
     }
+    return {
+      ...frame,
+      xyGrid: { ...frame.xyGrid, opacity: frame.xyGrid.opacity * 0.19 },
+      grid: { ...frame.grid, connectionOpacity: frame.grid.connectionOpacity * 0.23 },
+    };
+  }
 
+  // These are backing ornaments, never a substitute for the selected shape.
+  drawAccents(c, settings) {
+    const primary = settings.shapes.primary;
+    const { decagon } = this;
+    const { bass, voice, air, pulse, ripple, spectrum, clock: t } = this.motion;
+    const symmetry = primary.type === ShapeType.FLOWER_OF_LIFE ? 6 :
+      primary.type === ShapeType.MANDALA ? primary.mandalaSymmetry : primary.vertices;
+    const n = decagon ? DECAGON_ORDER : clamp(Math.round(symmetry), 3, 12);
+    const angle = primary.rotation * TAU / 360 + t * 0.046 * (primary.animation.reverse ? -1 : 1);
+    const breathe = 1 + 0.033 * Math.sin(t * 0.72) + 0.064 * bass + 0.038 * pulse;
+    const grid = settings.colors.gradient.lines;
+    const accent = grid.enabled && grid.colors.length ? grid.colors[grid.colors.length - 1] : settings.colors.lineColor;
     c.save();
-    c.clearRect(0, 0, width, height);
-    c.translate(width / 2, height / 2 - lift);
-    c.scale(scale, scale);
-    c.globalCompositeOperation = 'lighter';
+    const radius = clamp(Math.sqrt(primary.size / 282), 0.65, 1.18);
+    c.scale(radius, radius);
     // Larger circles continue the seed construction beyond the central flower.
     c.save();
     c.rotate(-angle * 0.7);
@@ -288,7 +253,7 @@ export default class Resonance {
     c.restore();
     astrolabe(c, n, -angle * 0.48, 385 + 7 * Math.cos(t * 0.52), 0.5 + air * 0.45, spectrum);
     if (ripple < 1) {
-      ring(c, 110 + 310 * ripple, frost, 0.68 * (1 - ripple) ** 2 * clamp(gain), 1.5);
+      ring(c, 110 + 310 * ripple, frost, 0.68 * (1 - ripple) ** 2, 1.5);
     }
     const bend = Math.sin(t * 0.52) * 135;
     const spread = (173 + 47 * Math.cos(t * 0.46) + voice * 57) * Math.sqrt(6 / n);
@@ -297,56 +262,13 @@ export default class Resonance {
       ['#030920', '#432491', dusk, '#60eaff'], 0.79);
     c.scale(breathe, breathe);
     harmonicRose(c, n, angle, this.motion, decagon);
-    c.rotate(angle);
-    for (let i = 0; i < n; i++) {
-      ring(c, 158, frost, 0.55, 1.1, 158);
-      ring(c, 154, accent, 0.42, 0.8, 158);
-      halo(c, 306, 0, 86, decagon ? '#ff5f14' : '#00ecb0', 0.15 + voice * 0.09);
-      jewel(c, 316, 0, 4.5 + air * 3, decagon ? gold : frost);
-      c.rotate(TAU / n);
-    }
-    astrolabe(c, n, -angle * PHI, 316 / PHI, 0.92);
-    const inner = clamp(primary.fractal.scale * 2, 0.7, 1.35);
-    c.scale(inner, inner);
-    veil(c, n, Math.PI / n, 183 + 22 * pulse, spread * 0.41, -bend * 0.36, this.motion,
-      ['#241409', '#ffad4a', '#ffefaa'], 0.78);
-    const seed = 47 + 4 * Math.cos(t) + 6 * bass;
-    // A dark enamel ground gives the seed its own breathing space.
-    c.save();
-    c.globalCompositeOperation = 'source-over';
-    const enamel = c.createRadialGradient(0, 0, 0, 0, 0, seed * 2.6);
-    enamel.addColorStop(0, '#062534');
-    enamel.addColorStop(0.68, '#040b24d9');
-    enamel.addColorStop(1, '#040b2400');
-    c.globalAlpha = 1;
-    c.fillStyle = enamel;
-    c.fillRect(-seed * 3, -seed * 3, seed * 6, seed * 6);
     c.restore();
-    ring(c, seed * 2, gold, 0.94, 1);
-    ring(c, seed * 2 + 5, gold, 0.57, 0.8);
-    // Frame the seed with a golden-ratio ring and twelve hour marks.
-    c.save();
-    c.rotate(-angle * PHI);
-    ring(c, seed * PHI, gold, 0.58, 0.9);
-    c.fillStyle = gold;
-    for (let i = 0; i < 72; i++) {
-      c.globalAlpha = i % 6 === 0 ? 1 : 0.6;
-      const size = i % 6 === 0 ? 3 : 1.3;
-      c.fillRect(seed * PHI + 3.5, -size / 2, size, size);
-      c.rotate(TAU / 72);
-    }
-    c.restore();
-    ring(c, seed, frost, 0.95, 1.5);
-    for (let i = 0; i < 6; i++) {
-      ring(c, seed, frost, 0.95, 1.4, seed);
-      jewel(c, seed, 0, 3 + pulse * 2, gold);
-      jewel(c, seed * 2, 0, 2.8, gold);
-      c.rotate(TAU / 6);
-    }
-    halo(c, 0, 0, 80, gold, 0.22 + pulse * 0.3);
-    jewel(c, 0, 0, 9 + pulse * 6, gold);
-    c.restore();
+  }
 
+  finish(renderer, settings) {
+    const { width, height, ctx: c } = renderer;
+    const { dt, lift, decagon } = this;
+    const { bass, air } = this.motion;
     // Low-resolution recursive zoom. Feed back the luminous ink only, never
     // the sky. A time-based decay keeps the exposure stable at different FPS.
     const e = this.echo;
@@ -365,7 +287,7 @@ export default class Resonance {
     e.globalAlpha = mix;
     e.fillRect(0, 0, w, h);
     e.globalCompositeOperation = 'lighter';
-    e.globalAlpha = clamp(mix * (1.8 + air));
+    e.globalAlpha = clamp(mix * (1.18 + air * 0.54));
     e.drawImage(c.canvas, 0, 0, w, h);
     const b = this.bloom;
     b.globalCompositeOperation = 'copy';
@@ -377,7 +299,12 @@ export default class Resonance {
     c.drawImage(b.canvas, 0, 0, width, height);
     drawFirmament(this.skyLayer, width, height, this.stars, this.motion, decagon);
     c.globalCompositeOperation = 'destination-over';
+    // Leave room for the selected background pigment, including non-black presets.
+    c.globalAlpha = settings.colors.background === '#000000' ? 1 : 0.65;
     c.drawImage(this.skyLayer.canvas, 0, 0, width, height);
+    c.globalAlpha = 1;
+    c.fillStyle = settings.colors.background;
+    c.fillRect(0, 0, width, height);
     c.restore();
   }
 }
