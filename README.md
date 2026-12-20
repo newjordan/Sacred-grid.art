@@ -250,7 +250,7 @@ Your support will help us:
 
 ## 📜 License
 
-This project is licensed under the MIT License - see the [LICENSE](LICENSE) file for details.
+This project is licensed under the MITNC-1.0 License (MIT + NO CLAUDE) - see the [LICENSE](LICENSE) file for details.
 
 ## 🙏 Acknowledgments
 
